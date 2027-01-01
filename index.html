@@ -3146,12 +3146,19 @@ textarea{width:100%;resize:none;border:3px solid var(--encre);border-radius:14px
   /*DECOUPE*/
   ${HASARD}
   float ns(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+1.),f.x), f.y); }
+  /* une couche de mèches : q.x compte les mèches, q.y leur longueur. Chacune naît sombre, s'éclaircit et finit en pointe ; derrière la pointe, l'ombre du rang suivant.
+     Bords adoucis, un peu plus que le pixel : peluche lisse de près, sans scintiller. Renvoie un écart autour de zéro, qui s'éteint quand la mèche passe sous deux pixels */
+  float meches(vec2 q){
+    float k = floor(q.x), y = q.y + h21(vec2(k, 7.))*5., r = floor(y), f = y - r, b = h21(vec2(k, r)), e = fwidth(q.x);
+    float x = abs(fract(q.x) - .5 - (b-.5)*.5*f*f), w = .5*sqrt(1.-f) - .02;
+    return (mix(-.44, mix(-.44, .66, smoothstep(0., .75, f)) + (b-.5)*.5 - x*.5*f, 1.-smoothstep(w-e-.07, w+e+.05, x))) * clamp(1.7 - e*2.6, 0., 1.);
+  }
   void main(){
     /*TRI*/ lumiere();
     vec3 N = normalize(vN), V = normalize(uCam - vW);
     if (!gl_FrontFacing) N = -N;
     vec3 c = vC.rgb, px = dFdx(vW), py = dFdy(vW); vec2 fw = fwidth(vT);
-    float net = clamp(1.3 - max(fw.x, fw.y)*(vM==2||vM==15 ? 0. : vM==1||vM==9||vM==13 ? 3.4 : 1.7), 0., 1.);   // une maille plus fine que deux pixels scintillerait : on l'efface
+    float net = clamp(1.3 - max(fw.x, fw.y)*(vM==1||vM==2||vM==15 ? 0. : vM==9||vM==13 ? 3.4 : 1.7), 0., 1.);   // une maille plus fine que deux pixels scintillerait : on l'efface
     float h = 0., brille = .10, dur = 22., passe = 0., relief = 0., vernis = 0.;
     if (vM == 4) { brille = .55; dur = 60.; vernis = .16; }
     else if (vM == 12) { brille = 1.3; dur = 110.; vernis = .3; }
@@ -3167,7 +3174,7 @@ textarea{width:100%;resize:none;border:3px solid var(--encre);border-radius:14px
       float pli = exp(-pow(abs(w-.172)*26., 2.)), cou = exp(-pow(abs(f)*42., 2.)); h = -pli*.6 - cou*.35; relief = .008; c *= 1. - .16*cou*net; }
     if (net > 0. && vM > 0) {
       vec2 q = vT;
-      if (vM == 1) { h = ns(q*vec2(6.5,3.2) + ns(q)*1.2); c *= 1. + (h-.5)*.12*net; relief = .004; brille = .05; }                        // fourrure
+      if (vM == 1) { c *= 1. + (meches(q*vec2(4.,1.3))*.085 + meches(q*vec2(8.,2.1) + 31.)*.045)*vec3(1.2,1.,.7); brille = .04; }   // fourrure : grosses mèches, de plus fines dedans, ombre un peu bleutée
       else if (vM == 2 || vM == 15) {                                                                                                      // laine : jersey fin et régulier, sans étirement
         q *= vM == 2 ? vec2(3.5,3.1) : vec2(4.,3.5); float x = fract(q.x)-.5, a = abs(x)*2., y = fract(q.y - a*.62), w = fwidth(q.y)*1.2+.02, l = clamp(1.6 - fwidth(q.x)*3.2, 0., 1.);
         float brin = sin(3.1416*a)*.75 + .25, tour = smoothstep(0., .22+w, y)*(1.-smoothstep(.78-w, 1., y)); h = 0.; c *= 1. + (brin*tour - .62)*.17*l; brille = .03; }
@@ -3186,7 +3193,7 @@ textarea{width:100%;resize:none;border:3px solid var(--encre);border-radius:14px
     float em = clamp(vC.a, 0., 1.), nv = clamp(dot(N,V), 0., 1.);
     c = shade(c, N, em);
     c += vC.rgb * uSunC * passe * (.35 + .65*max(0., -dot(N,uSun)));                              // lumière à travers les ailes
-    if (vM == 2 || vM == 15) c += vC.rgb*lCiel*.30*(1.-nv)*(1.-nv);                               // duvet : contour doux et mat
+    if (vM == 1 || vM == 2 || vM == 15) c += vC.rgb*lCiel*(vM == 1 ? .22 : .30)*(1.-nv)*(1.-nv);                               // duvet : contour doux et mat
     float r1 = 1.-nv, r3 = r1*r1*r1, rim = r3 * max(0., N.y*.6+.5);
     c += (rim * (uSunC*.35 + uAmbS*.18) + vernis*(.25+.75*r3)*mix(uFog, uAmbS, .5)*smoothstep(-.1,.6,reflect(-V,N).y)) * (1.-em);
     c += pow(max(dot(N, normalize(uSun+V)), 0.), dur) * brille * (uSunC + .25) * (1.-em*.6);
@@ -3617,7 +3624,7 @@ textarea{width:100%;resize:none;border:3px solid var(--encre);border-radius:14px
       if ((u[1] * w[2] - u[2] * w[1]) * m[0] + (u[2] * w[0] - u[0] * w[2]) * m[1] + (u[0] * w[1] - u[1] * w[0]) * m[2] < 0) [i[k + 1], i[k + 2]] = [i[k + 2], i[k + 1]]; }
     return g;
   }
-  const serre = (r, R) => R / max(r, R * 0.22); // laine : les mailles rapetissent avec le tour, au lieu de s'étirer
+  const serre = (r, R) => R / max(r, R * 0.22); // laine et fourrure : les mailles rapetissent avec le tour, au lieu de s'étirer
   const pair2 = (x) => 2 * max(2, round(x / 2)); // nombre pair de mailles autour : la texture se referme sans couture
   function lathe(prof, seg = 12, lobes = 0) { // profil [r, y] de bas en haut
     const v = [], n = [], i = [], t = [];
@@ -3629,7 +3636,7 @@ textarea{width:100%;resize:none;border:3px solid var(--encre);border-radius:14px
     for (let j = 0; j < prof.length - 1; j++) for (let k = 0; k < seg; k++) { const a = j * (seg + 1) + k, b = a + seg + 1; i.push(a, b, a + 1, a + 1, b, b + 1); }
     const ys = prof.map((p) => p[1]), rs = prof.map((p) => p[0]), y0 = min(...ys), y1 = max(...ys), R = max(...rs);
     const g = orienter({ v, n, i, ell: [0, (y0 + y1) / 2, 0, R * 0.95, (y1 - y0) / 2, R * 0.95] });
-    g.uv = (sx, sy, sz, laine) => { const U = pair2(P * 2 * max(sx, sz) * MAILLES), L = [0]; for (let j = 1; j < prof.length; j++) L.push(L[j - 1] + hypot((prof[j][0] - prof[j - 1][0]) * max(sx, sz), (prof[j][1] - prof[j - 1][1]) * sy) * MAILLES * (laine ? serre((prof[j][0] + prof[j - 1][0]) / 2, R) : 1)); return t.map(([a, j]) => [a * U, L[j]]); };
+    g.uv = (sx, sy, sz, laine) => { const U = pair2(P * 2 * max(sx, sz) * MAILLES), L = [0]; for (let j = 1; j < prof.length; j++) L.push(L[j - 1] + hypot((prof[j][0] - prof[j - 1][0]) * max(sx, sz), (prof[j][1] - prof[j - 1][1]) * sy) * MAILLES * (laine ? serre((prof[j][0] + prof[j - 1][0]) / 2, R) : 1)); return t.map(([a, j]) => [a * U, laine < 0 ? L[L.length - 1] - L[j] : L[j]]); }; // fourrure (-1) : le poil tombe vers le bas
     return g;
   }
   const ballP = (m) => Array.from({ length: m + 1 }, (_, k) => { const t = (k / m) * P; return [sin(t), -cos(t)]; });
@@ -3719,7 +3726,7 @@ textarea{width:100%;resize:none;border:3px solid var(--encre);border-radius:14px
     piece(g, W, S, cW, cS, gS, mw, ms) {
       const pw = W || zero(S), ps = S === undefined ? pw : S || zero(W), ref = (W || S), [sx, sy = sx, sz = sx] = ref.slice(3).map(abs);
       if (g.fab) g = g.fab(sx, sy, sz);
-      const w = pose(pw), s = S === undefined ? w : pose(ps), g2 = gS && gS.v.length === g.v.length ? gS : g, uv = g.uv ? g.uv(sx, sy, sz, mw === LAINE || mw === COTES) : null, id = mw + 16 * ms, pareil = s === w && g2 === g;
+      const w = pose(pw), s = S === undefined ? w : pose(ps), g2 = gS && gS.v.length === g.v.length ? gS : g, uv = g.uv ? g.uv(sx, sy, sz, mw === LAINE || mw === COTES ? 1 : mw === FOURRURE || ms === FOURRURE ? -1 : 0) : null, id = mw + 16 * ms, pareil = s === w && g2 === g;
       const fa = typeof cW === 'function' ? cW : null, fb = typeof cS === 'function' ? cS : null, a = fa ? null : col(cW), b = cS === undefined ? a : fb ? null : col(cS), deb = this.n, nb = g.v.length;
       if ((deb + nb) * PAS > this.v.length) { const v = new Float32Array(Math.max(this.v.length * 2, (deb + nb) * PAS)); v.set(this.v); this.v = v; }
       const v = this.v;
